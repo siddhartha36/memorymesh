@@ -76,12 +76,16 @@ class MemoryEngine:
         old.valid_to = new.valid_from
         new.status = Status.CURRENT
         self.memories[new.id] = new
+        stale_ids = self._mark_dependents(old.id)
+        reason = (
+            f"'{old.value}' is now historical (valid until {new.valid_from.date()}). "
+            f"'{new.value}' is current."
+        )
+        if stale_ids:
+            reason += f" Flagged {len(stale_ids)} dependent memory(ies) as possibly stale."
         return IngestResult(
-            decision=Decision.REPLACE, memory_id=new.id, affected_ids=[old.id],
-            reason=(
-                f"'{old.value}' is now historical (valid until {new.valid_from.date()}). "
-                f"'{new.value}' is current."
-            ),
+            decision=Decision.REPLACE, memory_id=new.id,
+            affected_ids=[old.id] + stale_ids, reason=reason,
         )
 
     def _reject(self, new: Memory, old: Memory, why: str) -> IngestResult:
@@ -99,3 +103,16 @@ class MemoryEngine:
             decision=Decision.DISPUTE, memory_id=new.id, affected_ids=[old.id],
             reason=f"Disputed '{new.value}' against '{old.value}'. {why}",
         )
+
+    def _mark_dependents(self, changed_id: str) -> list[str]:
+        """Flag every memory that depends on changed_id (directly or indirectly) as stale."""
+        flagged = []
+        queue = [changed_id]
+        while queue:
+            current = queue.pop()
+            for m in self.memories.values():
+                if current in m.depends_on and not m.stale:
+                    m.stale = True
+                    flagged.append(m.id)
+                    queue.append(m.id)
+        return flagged
