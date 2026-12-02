@@ -5,6 +5,7 @@ import streamlit as st
 from memorymesh import retrieval
 from memorymesh.engine import MemoryEngine
 from memorymesh.models import Memory, Status
+from memorymesh.nlp import answer_question, parse_statement
 
 st.set_page_config(page_title="MemoryMesh", layout="wide")
 
@@ -144,7 +145,7 @@ when_date = st.slider("Time travel: show memory as of", min_value=date(2023, 1, 
                       max_value=date(2026, 12, 31), value=date(2026, 12, 2))
 when = datetime.combine(when_date, time.min)
 
-tab1, tab2, tab3, tab4 = st.tabs(["Memory graph", "Query", "Decision log", "Stale memories"])
+tab1, tab2, tab3, tab4, tab5 = st.tabs(["Memory graph", "Query", "Decision log", "Stale memories", "Chat"])
 
 with tab1:
     st.graphviz_chart(build_dot(engine, when), width="stretch")
@@ -178,3 +179,30 @@ with tab4:
     else:
         st.success("No stale memories.")
 
+
+
+with tab5:
+    st.subheader("Tell the memory something")
+    if st.session_state.get("nl_msg"):
+        st.success(st.session_state.pop("nl_msg"))
+    c1, c2, c3 = st.columns([3, 1, 1])
+    sentence = c1.text_input("Statement", "Server A migrated to Python 3.13", key="nl_statement")
+    nl_src = c2.text_input("Source", "chat", key="nl_source")
+    nl_rel = c3.slider("Reliability", 0.0, 1.0, 0.95, 0.05, key="nl_rel")
+    nl_date = st.date_input("Effective date (a sentence can override it with 'on YYYY-MM-DD')",
+                            date(2026, 12, 2), key="nl_date")
+    if st.button("Remember this"):
+        known = sorted({m.subject for m in engine.memories.values()})
+        mem = parse_statement(sentence, datetime.combine(nl_date, time.min), nl_src, nl_rel, known)
+        if mem is None:
+            st.error("I could not understand that. Try: 'Server A migrated to Python 3.12', "
+                     "'Server A now uses Node 20 in staging', or \"Server A's owner is Priya\".")
+        else:
+            r = ingest_logged(engine, log, mem, "Text entry")
+            st.session_state["nl_msg"] = f"{r.decision.value.upper()}: {r.reason}"
+            st.rerun()
+    st.divider()
+    st.subheader("Ask the memory")
+    question = st.text_input("Question", "What Python version does Server A run?", key="nl_question")
+    if st.button("Ask"):
+        st.markdown(answer_question(engine, question))
