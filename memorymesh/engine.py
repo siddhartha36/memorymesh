@@ -14,6 +14,7 @@ class MemoryEngine:
         ]
 
     def ingest(self, new: Memory) -> IngestResult:
+        new.confidence = new.source_reliability
         matches = self._current_matches(new)
 
         # Nothing known about this subject/attribute yet
@@ -41,7 +42,7 @@ class MemoryEngine:
 
         # Same value: duplicate, so strengthen the existing memory
         if old.value == new.value:
-            old.confidence = min(1.0, old.confidence + 0.1)
+            old.confidence = min(1.0, old.confidence + (1 - old.confidence) * new.source_reliability * 0.5)
             return IngestResult(
                 decision=Decision.MERGE, memory_id=old.id, affected_ids=[old.id],
                 reason=f"Same value already stored, so confidence was raised to {old.confidence:.2f}.",

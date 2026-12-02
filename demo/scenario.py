@@ -74,7 +74,7 @@ def main():
 
     line("PART 4: FULL HISTORY OF python_version")
     for m in retrieval.history(e, "Server A", "python_version"):
-        end = m.valid_to.date() if m.valid_to else "now"
+        end = m.valid_to.date() if m.valid_to else ("now" if m.status.value == "current" else "-")
         print(f"    {m.value:<5} {m.status.value:<10} {m.valid_from.date()} -> {end}  "
               f"[{m.source}, ctx: {m.context}, conf {m.confidence:.2f}]")
 

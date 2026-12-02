@@ -5,9 +5,19 @@ from .engine import MemoryEngine
 from .models import Memory, Status
 
 
+def _prefer_specific(results, context):
+    if not context:
+        return results
+    best = {}
+    for m in results:
+        key = (m.subject, m.attribute)
+        if key not in best or (m.context == context and best[key].context != context):
+            best[key] = m
+    return list(best.values())
+
+
 def current(engine: MemoryEngine, subject: str, attribute: Optional[str] = None,
             context: Optional[str] = None) -> list[Memory]:
-    """Currently valid memories. A context query also returns 'global' memories."""
     results = []
     for m in engine.memories.values():
         if m.subject != subject or m.status != Status.CURRENT:
@@ -17,12 +27,11 @@ def current(engine: MemoryEngine, subject: str, attribute: Optional[str] = None,
         if context and m.context not in (context, "global"):
             continue
         results.append(m)
-    return results
+    return _prefer_specific(results, context)
 
 
 def as_of(engine: MemoryEngine, subject: str, attribute: str, when: datetime,
           context: Optional[str] = None) -> list[Memory]:
-    """Time travel: what was true on a given date?"""
     results = []
     for m in engine.memories.values():
         if m.subject != subject or m.attribute != attribute:
@@ -33,11 +42,10 @@ def as_of(engine: MemoryEngine, subject: str, attribute: str, when: datetime,
             continue
         if m.valid_from <= when and (m.valid_to is None or when < m.valid_to):
             results.append(m)
-    return results
+    return _prefer_specific(results, context)
 
 
 def history(engine: MemoryEngine, subject: str, attribute: str) -> list[Memory]:
-    """Full timeline for one fact, oldest first, including rejected and disputed entries."""
     items = [m for m in engine.memories.values()
              if m.subject == subject and m.attribute == attribute]
     return sorted(items, key=lambda m: m.valid_from)
