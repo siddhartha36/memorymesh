@@ -77,6 +77,9 @@ def build_dot(e, when):
     for m in e.memories.values():
         if m.valid_from > when:
             continue
+        for other in m.contradicts:
+            if other in e.memories and m.status in (Status.DISPUTED, Status.REJECTED):
+                out.append(f'"{m.id}" -> "{other}" [label="contradicts", color="#f9a825", style=bold, fontcolor="#f9a825"];')
         for dep in m.depends_on:
             if dep in e.memories:
                 out.append(f'"{dep}" -> "{m.id}" [label="supports", style=dashed];')
@@ -96,7 +99,7 @@ def rows(memories):
         "status": m.status.value, "stale": m.stale, "context": m.context,
         "valid_from": m.valid_from.date(),
         "valid_to": m.valid_to.date() if m.valid_to else "",
-        "source": m.source, "reliability": m.source_reliability,
+        "sources": ", ".join(m.sources), "reliability": m.source_reliability, "conflicts_with": ", ".join(m.contradicts),
         "confidence": round(m.confidence, 2),
     } for m in memories]
 
@@ -146,7 +149,7 @@ tab1, tab2, tab3, tab4 = st.tabs(["Memory graph", "Query", "Decision log", "Stal
 with tab1:
     st.graphviz_chart(build_dot(engine, when), width="stretch")
     st.caption("Green = valid at the chosen date. Grey = no longer valid then. Amber = disputed. "
-               "Red = rejected. Red outline = stale (depends on a replaced fact).")
+               "Red = rejected. Red outline = stale (depends on a replaced fact). Orange arrow = contradicts.")
 
 with tab2:
     subjects = sorted({m.subject for m in engine.memories.values()})

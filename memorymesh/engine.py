@@ -15,9 +15,10 @@ class MemoryEngine:
 
     def ingest(self, new: Memory) -> IngestResult:
         new.confidence = new.source_reliability
+        if not new.sources:
+            new.sources = [new.source]
         matches = self._current_matches(new)
 
-        # Nothing known about this subject/attribute yet
         if not matches:
             new.status = Status.CURRENT
             self.memories[new.id] = new
@@ -28,7 +29,6 @@ class MemoryEngine:
 
         same_context = [m for m in matches if m.context == new.context]
 
-        # Same fact, different context (e.g. staging vs production)
         if not same_context:
             new.status = Status.CURRENT
             self.memories[new.id] = new
@@ -40,15 +40,20 @@ class MemoryEngine:
 
         old = same_context[0]
 
-        # Same value: duplicate, so strengthen the existing memory
         if old.value == new.value:
-            old.confidence = min(1.0, old.confidence + (1 - old.confidence) * new.source_reliability * 0.5)
+            independent = new.source not in old.sources
+            if independent:
+                old.sources.append(new.source)
+            boost = 0.5 if independent else 0.15
+            old.confidence = min(
+                1.0, old.confidence + (1 - old.confidence) * new.source_reliability * boost)
+            who = (f"independently confirmed by '{new.source}'" if independent
+                   else f"repeated by the same source '{new.source}' (small boost)")
             return IngestResult(
                 decision=Decision.MERGE, memory_id=old.id, affected_ids=[old.id],
-                reason=f"Same value already stored, so confidence was raised to {old.confidence:.2f}.",
+                reason=f"Same value already stored, {who}. Confidence is now {old.confidence:.2f}.",
             )
 
-        # Conflicting value in the same context
         if new.valid_from < old.valid_from:
             return self._reject(new, old, "It is older than the current memory.")
 
@@ -61,7 +66,6 @@ class MemoryEngine:
                 f"is lower than the existing one ({old.source_reliability}).",
             )
 
-        # Same timestamp
         if new.source_reliability > old.source_reliability:
             return self._replace(new, old)
         if new.source_reliability < old.source_reliability:
@@ -71,6 +75,11 @@ class MemoryEngine:
                 f"is lower than {old.source_reliability}.",
             )
         return self._dispute(new, old, "Same time and equal source reliability, so it needs review.")
+
+    def _link_conflict(self, new: Memory, old: Memory):
+        new.contradicts = [old.id]
+        if new.id not in old.contradicts:
+            old.contradicts.append(new.id)
 
     def _replace(self, new: Memory, old: Memory) -> IngestResult:
         old.status = Status.HISTORICAL
@@ -91,6 +100,7 @@ class MemoryEngine:
 
     def _reject(self, new: Memory, old: Memory, why: str) -> IngestResult:
         new.status = Status.REJECTED
+        self._link_conflict(new, old)
         self.memories[new.id] = new
         return IngestResult(
             decision=Decision.REJECT, memory_id=new.id, affected_ids=[old.id],
@@ -99,6 +109,7 @@ class MemoryEngine:
 
     def _dispute(self, new: Memory, old: Memory, why: str) -> IngestResult:
         new.status = Status.DISPUTED
+        self._link_conflict(new, old)
         self.memories[new.id] = new
         return IngestResult(
             decision=Decision.DISPUTE, memory_id=new.id, affected_ids=[old.id],
@@ -106,7 +117,6 @@ class MemoryEngine:
         )
 
     def _mark_dependents(self, changed_id: str) -> list[str]:
-        """Flag every memory that depends on changed_id (directly or indirectly) as stale."""
         flagged = []
         queue = [changed_id]
         while queue:

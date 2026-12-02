@@ -24,16 +24,18 @@ class Decision(str, Enum):
 
 class Memory(BaseModel):
     id: str = Field(default_factory=lambda: uuid4().hex[:8])
-    subject: str                      # e.g. "Server A"
-    attribute: str                    # e.g. "python_version"
-    value: str                        # e.g. "3.10"
+    subject: str
+    attribute: str
+    value: str
     valid_from: datetime
     valid_to: Optional[datetime] = None
     source: str = "unknown"
-    source_reliability: float = 0.5   # 0.0 to 1.0
-    confidence: float = 0.5           # 0.0 to 1.0
-    context: str = "global"           # e.g. "production", "staging"
-    depends_on: list[str] = []        # ids of other memories
+    sources: list[str] = []           # every source that reported this fact
+    source_reliability: float = 0.5
+    confidence: float = 0.5
+    context: str = "global"
+    depends_on: list[str] = []
+    contradicts: list[str] = []       # ids of memories this one conflicts with
     status: Status = Status.CURRENT
     stale: bool = False
 
