@@ -127,3 +127,35 @@ class MemoryEngine:
                     flagged.append(m.id)
                     queue.append(m.id)
         return flagged
+
+    def resolve(self, memory_id: str, accept: bool) -> IngestResult:
+        """Human review of a disputed memory: accept it as the new truth, or reject it."""
+        new = self.memories[memory_id]
+        if new.status != Status.DISPUTED:
+            raise ValueError("Only disputed memories can be resolved.")
+        rivals = [self.memories[i] for i in new.contradicts
+                  if i in self.memories and self.memories[i].status == Status.CURRENT]
+
+        if not accept:
+            new.status = Status.REJECTED
+            return IngestResult(
+                decision=Decision.REJECT, memory_id=new.id,
+                affected_ids=[r.id for r in rivals],
+                reason=f"Reviewer rejected '{new.value}'. The existing memory stays current.",
+            )
+
+        affected = []
+        for old in rivals:
+            old.status = Status.HISTORICAL
+            old.valid_to = new.valid_from
+            affected.append(old.id)
+            affected += self._mark_dependents(old.id)
+        new.status = Status.CURRENT
+        reason = f"Reviewer accepted '{new.value}'."
+        if rivals:
+            reason += f" '{rivals[0].value}' is now historical (valid until {new.valid_from.date()})."
+        stale = len(affected) - len(rivals)
+        if stale > 0:
+            reason += f" Flagged {stale} dependent memory(ies) as possibly stale."
+        return IngestResult(decision=Decision.REPLACE, memory_id=new.id,
+                            affected_ids=affected, reason=reason)

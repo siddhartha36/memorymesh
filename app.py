@@ -206,3 +206,32 @@ with tab5:
     question = st.text_input("Question", "What Python version does Server A run?", key="nl_question")
     if st.button("Ask"):
         st.markdown(answer_question(engine, question))
+
+
+with tab3:
+    st.divider()
+    st.subheader("Review queue: disputed facts")
+    if st.session_state.get("review_msg"):
+        st.success(st.session_state.pop("review_msg"))
+    disputed = [m for m in engine.memories.values() if m.status == Status.DISPUTED]
+    if not disputed:
+        st.info("No disputed facts waiting for review.")
+    for m in disputed:
+        rivals = [engine.memories[i] for i in m.contradicts if i in engine.memories]
+        rival_txt = ", ".join(f"{r.value} (source: {r.source}, reliability {r.source_reliability})"
+                              for r in rivals) or "n/a"
+        st.write(f"**{m.subject} / {m.attribute} = {m.value}** "
+                 f"(source: {m.source}, reliability {m.source_reliability}) "
+                 f"conflicts with the current value: {rival_txt}")
+        b1, b2, _ = st.columns([1, 1, 5])
+        for label, accept, key in (("Accept", True, "acc_"), ("Reject", False, "rej_")):
+            if (b1 if accept else b2).button(label, key=key + m.id):
+                r = engine.resolve(m.id, accept)
+                log.append({
+                    "step": len(log) + 1, "title": "Manual review",
+                    "incoming": f"{m.subject} / {m.attribute} = {m.value}",
+                    "source": f"{m.source} ({m.source_reliability})", "context": m.context,
+                    "decision": "ACCEPTED" if accept else "REJECTED", "reason": r.reason,
+                })
+                st.session_state["review_msg"] = r.reason
+                st.rerun()
